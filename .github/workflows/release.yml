@@ -1,0 +1,28 @@
+name: Release
+# One run carries one commit through DEV, FA, RE and PROD.
+# Each stage starts only if the one before it succeeded. Approvals are set on the environments.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  dev:
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: dev
+  fa:
+    needs: dev
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: fa
+  re:
+    needs: fa
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: re
+  prod:
+    needs: re
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: prod

@@ -1,0 +1,10 @@
+# never version data, logs or credentials
+*.sas7bdat
+*.sas7bcat
+*.sas7bndx
+*.lst
+*.log
+logs/
+.authinfo
+*.pem
+*.key

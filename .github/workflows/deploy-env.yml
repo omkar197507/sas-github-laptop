@@ -1,0 +1,69 @@
+name: Deploy to one environment
+# Laptop demo: runs on a GitHub machine with a stand-in for SAS. A cache plays the role of the SAS server's disk.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      rollback_to:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}      # approval and variables come from here
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    timeout-minutes: 60
+    env:
+      DEPLOY_ENV: ${{ inputs.environment }}
+      ROLLBACK_TO: ${{ inputs.rollback_to }}
+      DEPLOY_ROOT: /tmp/sas-demo/${{ inputs.environment }}
+      SAS_CMD: demo/sas
+    steps:
+      - name: Get the code from the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0        # full history, needed to refuse an older release
+      - name: Load the simulated server disk
+        uses: actions/cache@v6
+        with:
+          path: /tmp/sas-demo/${{ inputs.environment }}
+          key: disk-${{ inputs.environment }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: disk-${{ inputs.environment }}-
+      - name: Prepare
+        run: mkdir -p "$DEPLOY_ROOT" && chmod +x demo/sas
+        shell: bash
+      - name: Test before deployment
+        if: ${{ !inputs.rollback_to }}
+        run: bash scripts/run_tests.sh
+        shell: bash
+      - name: Deploy SAS code
+        if: ${{ !inputs.rollback_to }}
+        run: bash scripts/deploy_code.sh "${GITHUB_SHA::12}"
+        shell: bash
+      - name: Test the deployed copy
+        id: check_deployed
+        if: ${{ !inputs.rollback_to }}
+        run: bash scripts/run_tests.sh "$DEPLOY_ROOT/current"
+        shell: bash
+      - name: Switch back automatically if that test failed
+        if: ${{ failure() && steps.check_deployed.outcome == 'failure' }}
+        run: bash scripts/deploy_code.sh "${GITHUB_SHA::12}" --undo
+        shell: bash
+      - name: Roll back SAS code
+        if: ${{ inputs.rollback_to }}
+        run: bash scripts/deploy_code.sh "$ROLLBACK_TO" --rollback
+        shell: bash
+      - name: Write deployment record
+        if: always()
+        run: bash scripts/summary.sh "${{ job.status }}"
+        shell: bash
+      - name: Show logs
+        if: always()
+        run: bash scripts/show_logs.sh
+        shell: bash

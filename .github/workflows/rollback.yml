@@ -1,0 +1,22 @@
+name: Rollback
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, fa, re, prod]
+        default: dev
+      release:
+        description: Release ID to re-activate (12 characters, see VERSION.txt or the releases folder)
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: ${{ inputs.environment }}
+      rollback_to: ${{ inputs.release }}

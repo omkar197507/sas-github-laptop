@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Stand-in for SAS, for the laptop demo only. This is NOT SAS.
+
+It understands just the sample programs in this repository: DATALINES input, the macros
+in sas/macros that contain PROC SQL, SELECT ... INTO and %assert_equals. The SQL inside
+the macros is really executed (with SQLite), so a wrong calculation makes the test fail.
+"""
+import os, re, sqlite3, sys
+
+opt = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+root = os.environ.get("SAS_PROJECT_ROOT", ".")
+db, mv, log = sqlite3.connect(":memory:"), {}, []
+db.create_function("missing", 1, lambda v: int(v is None or v == ""))
+say = log.append
+text = lambda v: "" if v is None else str(int(v)) if isinstance(v, float) and v == int(v) else str(v)
+
+def clean(sql):
+    sql = re.sub(r"\bformat\s*=\s*[\w.$]+", "", sql, flags=re.I)
+    sql = re.sub(r"\bmean\s*\(", "avg(", sql, flags=re.I)
+    return re.sub(r"\bwork\.", "", sql, flags=re.I)
+
+def resolve(s, local=None):
+    names = {**mv, **(local or {})}
+    return re.sub(r"&(\w+)\.?", lambda m: names.get(m[1].lower(), m[0]), s)
+
+def sql_step(body):
+    for q in filter(None, (x.strip() for x in body.split(";"))):
+        into = re.search(r"\binto\s*:(\w+)(\s+trimmed)?", q, re.I)
+        if into:
+            row = db.execute(clean(q.replace(into[0], " "))).fetchone()
+            mv[into[1].lower()] = text(row[0]) if row else ""
+        else:
+            t = re.match(r"create\s+table\s+([\w.]+)", q, re.I)
+            if t: db.execute("drop table if exists " + clean(t[1]))
+            db.execute(clean(q))
+            if t: say(f"NOTE: Table {t[1].upper()} created.")
+
+def data_step(m):
+    cols = [(n, "$" in f) for n, f in re.findall(r"(\w+)\s*(:\$\d+\.)?", m[2])]
+    t = clean(m[1]); db.execute(f"create table {t} ({', '.join(n for n, _ in cols)})")
+    rows = [r.split(",") for r in m[3].strip("\n").split("\n")]
+    for r in rows:
+        db.execute(f"insert into {t} values ({','.join('?' * len(cols))})",
+                   [v if c else float(v) if v.strip() else None for v, (_, c) in zip(r, cols)])
+    say(f"NOTE: The data set {m[1].upper()} has {len(rows)} observations and {len(cols)} variables.")
+
+def macro(m):
+    name, args = m[1].lower(), dict((k.strip().lower(), v.strip()) for k, v in (a.split("=", 1) for a in m[2].split(",")))
+    if name == "assert_equals":
+        a, e = resolve(args["actual"]), args["expected"]
+        say(f"NOTE: [PASS] {args['msg']}" if a == e else f"ERROR: [FAIL] {args['msg']} (expected={e} actual={a})")
+        return
+    path = os.path.join(root, "sas", "macros", name + ".sas")
+    if not os.path.exists(path):
+        say(f"WARNING: Apparent invocation of macro {name.upper()} not resolved."); return
+    src = re.sub(r"/\*.*?\*/", "", open(path).read(), flags=re.S)
+    d = re.search(r"%macro\s+\w+\s*\((.*?)\)\s*;(.*)%mend", src, re.S | re.I)
+    local = {k.strip().lower(): v.strip() for k, v in (p.split("=", 1) for p in d[1].split(","))}
+    local.update(args)
+    for b in re.findall(r"proc\s+sql[^;]*;(.*?)quit\s*;", d[2], re.S | re.I):
+        sql_step(resolve(b, local))
+
+PARTS = [
+    (r"data\s+([\w.]+);\s*infile datalines[^;]*;\s*input\s+([^;]+);\s*datalines;\n(.*?)\n;\s*run;", data_step),
+    (r"proc\s+sql[^;]*;(.*?)quit\s*;", lambda m: sql_step(resolve(m[1]))),
+    (r"%put\s+([^;]*);", lambda m: say(resolve(m[1]))),
+    (r"proc\s+print[^;]*;\s*run;", lambda m: None),
+    (r"options\s[^;]*;", lambda m: None),
+    (r"%(\w+)\(([^)]*)\)", macro),
+]
+try:
+    code = re.sub(r"/\*.*?\*/", "", open(opt["-sysin"]).read(), flags=re.S)
+    while code.strip():
+        code = code.lstrip()
+        for pat, act in PARTS:
+            m = re.match(pat, code, re.S | re.I)
+            if m: act(m); code = code[m.end():]; break
+        else:
+            say("ERROR: The demo stand-in does not understand: " + code.split("\n")[0]); break
+except Exception as e:
+    say(f"ERROR: {e}")
+open(opt["-log"], "w").write("NOTE: Demo stand-in, not SAS\n" + "\n".join(log) + "\n")
+sys.exit(2 if any(l.startswith("ERROR") for l in log) else 1 if any(l.startswith("WARNING") for l in log) else 0)

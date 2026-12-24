@@ -1,0 +1,7 @@
+* text=auto
+*.sas text eol=lf
+*.sh  text eol=lf
+*.yml text eol=lf
+*.spk binary
+*.egp binary
+*.sas7bdat binary

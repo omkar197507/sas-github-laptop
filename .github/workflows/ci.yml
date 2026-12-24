@@ -1,0 +1,28 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/lint.sh
+        shell: bash
+  sas-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SAS_CMD: demo/sas      # stand-in, not real SAS
+    steps:
+      - uses: actions/checkout@v7
+      - run: chmod +x demo/sas
+      - run: bash scripts/run_tests.sh
+        shell: bash
+      - name: Show SAS logs
+        if: always()
+        run: bash scripts/show_logs.sh
+        shell: bash
