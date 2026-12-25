@@ -22,9 +22,12 @@ proc sql noprint;
     from work.t_out where line_of_business = 'Motor';
   select total_amount format=best12. into :t_property trimmed
     from work.t_out where line_of_business = 'Property';
+  select average_amount format=best12. into :t_average trimmed
+    from work.t_out where line_of_business = 'Motor';  
 quit;
 
 %assert_equals(actual=&t_rows, expected=2, msg=two lines of business)
 %assert_equals(actual=&t_motor, expected=150, msg=Motor total)
 %assert_equals(actual=&t_property, expected=10, msg=Property total excludes the row without an ID)
+%assert_equals(actual=&t_average, expected=75, msg=Motor average)
 %put NOTE: [TEST COMPLETE];
