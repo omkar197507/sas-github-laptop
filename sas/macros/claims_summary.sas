@@ -4,7 +4,8 @@
     create table &out as
     select line_of_business,
            count(*)          as claim_count,
-           sum(claim_amount)*2 as total_amount format=comma18.2
+           sum(claim_amount) as total_amount format=comma18.2,
+           mean(claim_amount) as average_amount format=comma18.2
     from &in
     where not missing(claim_id)
     group by line_of_business
